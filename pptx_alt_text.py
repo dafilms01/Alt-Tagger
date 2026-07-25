@@ -15,7 +15,7 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.oxml.ns import qn
 from PIL import Image
 
-from claude_alt_text import describe_image, looks_like_placeholder, DEFAULT_MODEL
+from claude_alt_text import describe_image, looks_like_placeholder, is_decorative, DEFAULT_MODEL
 
 
 def iter_pictures(shapes):
@@ -103,6 +103,14 @@ def process_pptx(input_path, api_key, model=DEFAULT_MODEL, force=False,
             report["figures"].append(entry)
             if progress_callback:
                 progress_callback(i, total, f"slide {s_idx+1}: error: {e}")
+            continue
+
+        if is_decorative(alt_text):
+            cNvPr.set("descr", "")
+            entry["status"] = "marked_decorative"
+            report["figures"].append(entry)
+            if progress_callback:
+                progress_callback(i, total, f"slide {s_idx+1}: marked decorative (empty alt text)")
             continue
 
         cNvPr.set("descr", alt_text)

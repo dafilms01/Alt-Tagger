@@ -8,6 +8,8 @@ import io
 
 DEFAULT_MODEL = "claude-sonnet-5"
 
+DECORATIVE_SENTINEL = "DECORATIVE"
+
 ALT_TEXT_PROMPT = """You are writing alt text for an image embedded in a professional document, for screen-reader users.
 
 Context — nearby text (may be partial or unrelated to the image itself):
@@ -15,15 +17,23 @@ Context — nearby text (may be partial or unrelated to the image itself):
 {context}
 ---
 
-Write ONE alt text description for the attached image. Requirements:
+First, decide: is this image PURELY decorative — a background texture, a divider line, a generic stock photo used only as visual filler with no informational content, or similar? If so, respond with exactly the single word:
+DECORATIVE
+and nothing else.
+
+Otherwise, write ONE alt text description for the attached image. Requirements:
 - Plain, concrete description of what's shown — no "image of" / "picture of" preamble.
 - If it's a photo: describe the subject and relevant action/setting.
 - If it's a chart, graph, or diagram: describe the TYPE and the key takeaway/trend, not just "a chart."
-- If it's a logo or purely decorative graphic: say so plainly (e.g. "Company logo") — don't over-describe it.
+- If it's a logo: describe it plainly (e.g. "Company logo") — a logo identifying an organization is usually meaningful, not decorative, unless it's a repeated watermark.
 - One to two sentences. Under 150 characters if possible, never more than 300.
 - No markdown, no quotation marks, plain text only.
 
-Respond with ONLY the alt text, nothing else."""
+Respond with ONLY the alt text, or ONLY the word DECORATIVE — nothing else."""
+
+
+def is_decorative(text):
+    return (text or "").strip().upper() == DECORATIVE_SENTINEL
 
 
 def describe_image(client, model, pil_image, context_text=""):

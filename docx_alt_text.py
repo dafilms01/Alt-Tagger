@@ -15,7 +15,7 @@ from docx import Document
 from docx.oxml.ns import qn
 from PIL import Image
 
-from claude_alt_text import describe_image, looks_like_placeholder, DEFAULT_MODEL
+from claude_alt_text import describe_image, looks_like_placeholder, is_decorative, DEFAULT_MODEL
 
 DRAWING_CONTAINER_TAGS = (qn("wp:inline"), qn("wp:anchor"))
 
@@ -112,6 +112,14 @@ def process_docx(input_path, api_key, model=DEFAULT_MODEL, force=False,
             report["figures"].append(entry)
             if progress_callback:
                 progress_callback(i, total, f"error: {e}")
+            continue
+
+        if is_decorative(alt_text):
+            docPr.set("descr", "")
+            entry["status"] = "marked_decorative"
+            report["figures"].append(entry)
+            if progress_callback:
+                progress_callback(i, total, "marked decorative (empty alt text)")
             continue
 
         docPr.set("descr", alt_text)

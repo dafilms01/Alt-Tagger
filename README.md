@@ -106,9 +106,64 @@ copy of a real doc before relying on it — the underlying APIs
 are long-standing and stable, so I'd expect it to work as written, but it
 hasn't had the same round-trip verification as the Python tools.
 
+## Accessibility audit — beyond alt text
+
+Alt text is one piece of accessibility. `accessibility_audit.py` (plus the
+"Run accessibility audit" mode in the web app, or `--audit` on the CLI)
+checks four more things, for PDF/.docx/.pptx:
+
+- **Color contrast** (`contrast_checker.py`) — flags text/background color
+  pairs that don't meet WCAG AA. Also usable standalone as a calculator for
+  checking any two colors, or your whole brand palette, before they go into
+  a template. Only catches explicitly-set colors in docx/pptx (can't see
+  theme-inherited ones) — **not yet built for PDF's text colors specifically**.
+- **Heading structure** (`heading_checker.py`) — skipped heading levels,
+  missing top-level heading, unstyled paragraphs that look like headings
+  (Word/PDF); missing/duplicate slide titles (PowerPoint).
+- **Table headers** (`table_checker.py`) — tables with no header row/column
+  marked, so a screen reader can't announce what a cell means. Confirmed
+  end-to-end that Word's "repeat header row" setting survives export into a
+  real `/TH` tag in the PDF.
+- **Reading order** (`reading_order_checker.py`) — PDF: compares the tag
+  order against each tagged span's actual position on the page, flags
+  backward jumps. Word: flags floating/anchored content (no guaranteed
+  position in reading order). PowerPoint: flags slides where shape XML
+  order diverges from visual top-to-bottom layout.
+
+All four are checks, not fixes — deciding the *correct* heading level, table
+structure, or reading order needs a human looking at the actual document.
+Each returns a report; nothing is rewritten automatically. `--force` doesn't
+apply here since there's no file being written.
+
+```bash
+python alt_text_cli.py input.docx --audit
+python alt_text_cli.py input.pptx --audit
+python alt_text_cli.py input.pdf  --audit
+```
+
+## Decorative images — handled automatically during alt text generation
+
+Not every image needs a description — logos, dividers, and background
+textures should get **empty** alt text, which is the standard, universally-
+supported way to tell a screen reader "skip this." Claude classifies each
+image as decorative or meaningful during generation; decorative ones get
+empty alt text automatically (shown as "marked decorative" in the report)
+instead of a description.
+
+One note on how this is implemented: Word/PowerPoint's newer "Mark as
+decorative" checkbox uses internal XML that isn't consistently documented
+across versions — even Adobe's own accessibility forums show confusion
+about it. Empty alt text is the older, universally-supported technique
+(WCAG technique H67) that works reliably everywhere, so that's what's used
+here rather than the newer, less certain checkbox-specific markup.
+
+
+
 ## Current limitations, across the board
 
 - Doesn't create tag/structure metadata where none exists (PDF, mainly).
 - PDF: doesn't descend into images nested inside Form XObjects — flagged for manual review.
 - Word/PowerPoint: doesn't handle images in headers, footers, or (for Word) text boxes nested in other shapes.
-- Doesn't decide what's purely decorative vs. meaningful — that call is left to whoever reviews the report before shipping the document.
+- Color contrast: not yet built for PDF specifically; docx/pptx checks only see explicitly-set colors, not theme-inherited ones.
+- Table headers (PDF): checks for the presence of `/TH` cells, not per-cell `/Scope` correctness.
+- All four audit checks are best-effort flags for human review, not guaranteed-complete accessibility certification.

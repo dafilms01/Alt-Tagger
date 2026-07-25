@@ -25,9 +25,11 @@ from pdf_alt_text_core import process_pdf, DEFAULT_MODEL, NotTaggedPDFError
 from docx_alt_text import process_docx
 from pptx_alt_text import process_pptx
 from image_alt_text import process_image
+from accessibility_audit import audit_file, summarize
 
 
 SUPPORTED_EXTS = {".pdf", ".docx", ".pptx", ".jpg", ".jpeg", ".png"}
+AUDIT_EXTS = {".pdf", ".docx", ".pptx"}
 
 
 def main():
@@ -38,9 +40,32 @@ def main():
     ap.add_argument("--force", action="store_true", help="Overwrite existing alt text, not just missing ones")
     ap.add_argument("--dry-run", action="store_true", help="Generate a report only, don't write output")
     ap.add_argument("--report", help="Path for JSON report (default: <output>.report.json)")
+    ap.add_argument("--audit", action="store_true",
+                    help="Run the accessibility audit (contrast, headings, tables, reading order) "
+                         "instead of generating alt text")
     args = ap.parse_args()
 
     ext = os.path.splitext(args.input)[1].lower()
+
+    if args.audit:
+        if ext not in AUDIT_EXTS:
+            print(f"ERROR: audit not supported for '{ext}'. Supported: {', '.join(sorted(AUDIT_EXTS))}", file=sys.stderr)
+            sys.exit(1)
+        report = audit_file(args.input)
+        flat, counts = summarize(report)
+        print(f"Accessibility audit for {args.input}\n", file=sys.stderr)
+        for category, count in counts.items():
+            print(f"  {category}: {count} finding(s)", file=sys.stderr)
+        print(file=sys.stderr)
+        for category, finding in flat:
+            loc = finding.get("location", "")
+            detail = finding.get("detail", "")
+            print(f"[{category}] {loc}: {detail}", file=sys.stderr)
+        report_path = args.report or (os.path.splitext(args.input)[0] + "_audit.json")
+        with open(report_path, "w") as f:
+            json.dump(report, f, indent=2)
+        print(f"\nFull report: {report_path}", file=sys.stderr)
+        return
     if ext not in SUPPORTED_EXTS:
         print(f"ERROR: unsupported file type '{ext}'. Supported: {', '.join(sorted(SUPPORTED_EXTS))}", file=sys.stderr)
         sys.exit(1)

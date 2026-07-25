@@ -14,24 +14,7 @@ import pikepdf
 from pikepdf import Name, parse_content_stream
 from PIL import Image
 
-DEFAULT_MODEL = "claude-sonnet-5"
-
-ALT_TEXT_PROMPT = """You are writing alt text for an image embedded in a professional document, for screen-reader users.
-
-Context — nearby page text (may be partial or unrelated to the image itself):
----
-{context}
----
-
-Write ONE alt text description for the attached image. Requirements:
-- Plain, concrete description of what's shown — no "image of" / "picture of" preamble.
-- If it's a photo: describe the subject and relevant action/setting.
-- If it's a chart, graph, or diagram: describe the TYPE and the key takeaway/trend, not just "a chart."
-- If it's a logo or purely decorative graphic: say so plainly (e.g. "Company logo") — don't over-describe it.
-- One to two sentences. Under 150 characters if possible, never more than 300.
-- No markdown, no quotation marks, plain text only.
-
-Respond with ONLY the alt text, nothing else."""
+from claude_alt_text import describe_image, is_decorative, DEFAULT_MODEL
 
 
 class NotTaggedPDFError(Exception):
@@ -137,30 +120,6 @@ def extract_image(xobject):
 # ---------------------------------------------------------------------------
 # Claude call
 # ---------------------------------------------------------------------------
-
-def describe_image(client, model, pil_image, context_text=""):
-    buf = io.BytesIO()
-    img = pil_image.convert("RGB")
-    img.thumbnail((1024, 1024))
-    img.save(buf, format="PNG")
-    b64 = base64.standard_b64encode(buf.getvalue()).decode("utf-8")
-
-    context_snippet = (context_text or "").strip()[:1500] or "(no surrounding text available)"
-
-    resp = client.messages.create(
-        model=model,
-        max_tokens=200,
-        messages=[{
-            "role": "user",
-            "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}},
-                {"type": "text", "text": ALT_TEXT_PROMPT.format(context=context_snippet)},
-            ],
-        }],
-    )
-    text_parts = [b.text for b in resp.content if getattr(b, "type", None) == "text"]
-    return " ".join(text_parts).strip()
-
 
 # ---------------------------------------------------------------------------
 # High-level entry point — used by both the CLI and the web app
@@ -273,6 +232,14 @@ def process_pdf(input_path, api_key, model=DEFAULT_MODEL, force=False,
             report["figures"].append(entry)
             if progress_callback:
                 progress_callback(i, total, f"error: {e}")
+            continue
+
+        if is_decorative(alt_text):
+            elem.Alt = pikepdf.String("")
+            entry["status"] = "marked_decorative"
+            report["figures"].append(entry)
+            if progress_callback:
+                progress_callback(i, total, "marked decorative (empty alt text)")
             continue
 
         elem.Alt = pikepdf.String(alt_text)
