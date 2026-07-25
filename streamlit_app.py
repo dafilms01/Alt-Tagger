@@ -104,10 +104,29 @@ if uploaded and st.button("Run", type="primary", disabled=not api_key and not dr
     m2.metric("Already had alt text", skipped)
     m3.metric("Needs manual review", needs_review)
 
+    def describe_entry(entry):
+        status = entry["status"]
+        if status == "alt_text_written":
+            return f"✅ New alt text: {entry.get('new_alt')}"
+        if status == "skipped_has_alt":
+            return f"⏭️ Already has alt text: {entry.get('existing_alt')}"
+        if status == "dry_run_would_generate":
+            size = entry.get("image_size")
+            size_str = f" ({size[0]}×{size[1]}px)" if size else ""
+            return f"👀 Image found{size_str} — alt text will be generated when you turn off Preview mode"
+        if status == "unresolved_no_image_found":
+            return "⚠️ Couldn't locate the image behind this tag — needs manual review"
+        if status == "unsupported_nested_form_xobject":
+            return "⚠️ Image is nested inside a Form XObject (not supported yet) — needs manual review"
+        if status == "skipped_no_page_reference":
+            return "⚠️ No page reference found for this tag — needs manual review"
+        if status == "error_generating_alt_text":
+            return f"❌ Error: {entry.get('error')}"
+        return status.replace("_", " ")
+
     st.subheader("Details")
     for entry in report["figures"]:
-        label = entry.get("new_alt") or entry.get("existing_alt") or entry["status"].replace("_", " ")
-        st.write(f"**Figure {entry['index'] + 1}** — {entry['status'].replace('_', ' ')}: {label}")
+        st.write(f"**Figure {entry['index'] + 1}** — {describe_entry(entry)}")
 
     if output_bytes:
         base_name = os.path.splitext(uploaded.name)[0]

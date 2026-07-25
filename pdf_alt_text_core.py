@@ -259,6 +259,7 @@ def process_pdf(input_path, api_key, model=DEFAULT_MODEL, force=False,
 
         if dry_run:
             entry["status"] = "dry_run_would_generate"
+            entry["image_size"] = list(pil_image.size)
             report["figures"].append(entry)
             if progress_callback:
                 progress_callback(i, total, f"found image {pil_image.size} (dry run)")
