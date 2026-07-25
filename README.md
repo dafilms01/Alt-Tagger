@@ -1,118 +1,114 @@
-# PDF Alt Text Tool
+# Alt Text Tool
 
-Generates and injects alt text for images in **tagged** PDFs, using Claude
-to write the descriptions. Built for Buoyant's accessibility workflow,
-since PDFs come from three different places (Word/Google Docs, InDesign,
-and client-supplied finished PDFs) that each need a different fix.
+Generates and injects alt text for images using Claude, across five formats:
 
-Two ways to use it:
-- **`pdf_alt_text.py`** — command line, for anyone comfortable with a terminal.
-- **`streamlit_app.py`** — drag-and-drop web page, for the rest of the team.
-
-Both share the same logic in `pdf_alt_text_core.py`.
-
-## The core issue
-
-A PDF is only accessible if it's **tagged** — it has an internal structure
-tree marking headings, paragraphs, and figures. Alt text lives on those
-figure tags. No tag structure = nowhere for alt text to attach, no matter
-how good the description is. This tool fills in alt text on tags that
-already exist — it can't invent tag structure for an untagged PDF.
-
-| Source | Produces tags by default? | What to do |
+| Format | How it works | Tested end-to-end? |
 |---|---|---|
-| **Word / Google Docs** | Word: only if "Document structure tags for accessibility" is checked at export, or Check Accessibility is run first. Google Docs: yes, automatically. | Add alt text in the doc before export if you can (carries straight through). This tool is the safety net for anything missed. |
-| **InDesign** | Only if "Create Tagged PDF" is checked on export. | Check that box, then run this tool. |
-| **Client-supplied / finished PDFs** | Depends on the source. | If tagged, run the tool directly. If not, it needs full remediation (out of scope here) — flag back to the source or use Acrobat Pro. |
+| **PDF** (tagged only) | Walks the structure tree, writes into the `/Alt` tag | ✅ |
+| **Word (.docx)** | Writes into the image's `descr` attribute | ✅ |
+| **PowerPoint (.pptx)** | Writes into the picture's `descr` attribute | ✅ |
+| **Images (.jpg/.png)** | Generates text; embeds as IPTC/XMP metadata if `exiftool` is present | ✅ |
+| **Google Docs (native)** | Separate tool — a Google Apps Script, not a Python script | ⚠️ built but not run — see note below |
+
+Three ways to use the first four:
+- **`streamlit_app.py`** — drag-and-drop web page for the whole team.
+- **`alt_text_cli.py`** — command line, for anyone comfortable with a terminal.
+- Both share the same logic, split across `pdf_alt_text_core.py`, `docx_alt_text.py`, `pptx_alt_text.py`, `image_alt_text.py`, and `claude_alt_text.py`.
+
+Google Docs is separate: **`google_docs_alt_text.gs`**, explained further down.
 
 ---
 
-## Option A — Command line (for one person)
+## Setup
 
 ```bash
 pip install -r requirements.txt
 export ANTHROPIC_API_KEY=sk-ant-...
-
-python pdf_alt_text.py input.pdf -o output.pdf --dry-run   # preview only
-python pdf_alt_text.py input.pdf -o output.pdf             # writes alt text
-python pdf_alt_text.py input.pdf -o output.pdf --force     # overwrite existing alt text too
 ```
 
-Every run writes `output.pdf.report.json` alongside the PDF — skim it
-before sending anything out.
+For image metadata embedding, also install `exiftool` (not required — without
+it, alt text is still generated, just not written into the file):
+```bash
+# macOS
+brew install exiftool
+# Debian/Ubuntu
+sudo apt-get install libimage-exiftool-perl
+```
+(`packages.txt` in this repo already tells Streamlit Community Cloud to
+install it automatically if you deploy there.)
 
----
-
-## Option B — Web app for the whole team
-
-`streamlit_app.py` wraps the same logic in a page with a file uploader,
-progress bar, and download buttons — no command line needed.
-
-### Run it locally first (to try it out)
+## Command line
 
 ```bash
-pip install -r requirements.txt
-export ANTHROPIC_API_KEY=sk-ant-...
+python alt_text_cli.py input.pdf  -o output.pdf   --dry-run
+python alt_text_cli.py input.docx -o output.docx
+python alt_text_cli.py input.pptx -o output.pptx
+python alt_text_cli.py input.jpg  -o output.jpg
+```
+`--force` overwrites existing alt text instead of just filling in what's missing.
+Every run writes a `.report.json` alongside the output — skim it before sending anything out.
+
+## Web app (for the whole team)
+
+```bash
 streamlit run streamlit_app.py
 ```
-
-Opens at `http://localhost:8501`. Anyone on the same office network can
-reach it at your machine's local IP while it's running — fine for a quick
-test, but it stops working the moment you close the terminal or your
-laptop sleeps. For something the team can rely on, deploy it properly:
-
-### Deploying so it's always available
-
-**Streamlit Community Cloud (free, fastest to set up)**
-1. Push this folder to a GitHub repo (can be private).
-2. Go to share.streamlit.io, connect the repo, point it at `streamlit_app.py`.
-3. In the app's Settings → Secrets, add:
-   ```toml
-   anthropic_api_key = "sk-ant-..."
-   app_password = "pick-a-shared-team-password"
-   ```
-   The app reads these automatically — no code changes needed.
-4. You get a public URL (`yourapp.streamlit.app`). **Important:** on the
-   free tier that URL is reachable by anyone who has it, even with a
-   private GitHub repo behind it — the `app_password` field above is what
-   actually gates access. Given these PDFs include client and campaign
-   material, treat the password like you would any shared credential
-   (don't post it somewhere public, rotate it if someone leaves the team).
-
-**A small private host (Render, Railway, Fly.io — a few dollars/month)**
-Worth it if you want something more locked-down than a shared password —
-e.g. real login, or restricting access to Buoyant's office IP / VPN.
-General shape is the same on any of these:
-1. Push the repo.
-2. Create a new Web Service, build command `pip install -r requirements.txt`,
-   start command `streamlit run streamlit_app.py --server.port $PORT --server.address 0.0.0.0`.
-3. Set `ANTHROPIC_API_KEY` (and `app_password` if you want the same gate)
-   as environment variables in that host's dashboard — the app already
-   checks `os.environ` for the API key, so no code changes needed there either.
-4. These hosts give you a private-by-default URL you control, plus real
-   options for IP allowlisting or basic auth if you want to lock it down
-   further.
-
-Either path, the API key never touches the browser — it stays server-side
-and the app calls Claude on the team's behalf, so nobody needs their own key.
+Same file uploader handles all four formats — it detects the extension and
+routes automatically. See the earlier setup notes in this repo (or ask) for
+deploying to Streamlit Community Cloud with a password gate and stored API key.
 
 ---
 
-## What it does under the hood
+## PDF — the one with a catch
 
-1. Opens the PDF and walks the structure tree for `/Figure` tags.
-2. Traces each tag back to its actual embedded image — either a direct
-   object reference, or by matching the tag's marked-content ID against
-   the page's content stream.
-3. Sends the image (downsized, capped at 1024px) to Claude with the
-   page's visible text as context, and asks for a concise description.
-4. Writes the description into the tag's `/Alt` entry and saves a new PDF.
+A PDF is only accessible if it's **tagged** — it has an internal structure
+tree marking headings, paragraphs, and figures. This tool fills in alt text
+on tags that already exist; it can't invent tag structure for an untagged
+PDF. Fix that at the source instead:
+- **Word**: enable "Document structure tags for accessibility" on export, or run Check Accessibility first.
+- **Google Docs**: tags automatically on export — no setting to find.
+- **InDesign**: check "Create Tagged PDF" on export.
 
-## Current limitations
+## Word / PowerPoint — the "already has alt text" heuristic
 
-- Doesn't create tag structure for untagged PDFs (see table above).
-- Doesn't descend into images nested inside Form XObjects (uncommon, but
-  shows up in some InDesign/Illustrator exports) — flagged in the report
-  as needing manual review.
-- Doesn't decide what's decorative vs. meaningful — that call is left to
-  whoever reviews the report before shipping the document.
+Both formats sometimes auto-fill a placeholder into the alt text field —
+PowerPoint defaults it to the image's filename ("img4.png"), which isn't a
+real description. The tool treats filename-like or generic ("Picture 1")
+existing text as *not* real alt text, and generates a description anyway.
+Genuine existing descriptions are left alone unless you pass `--force` /
+check "Overwrite existing alt text."
+
+## Images — why metadata, and what it actually does
+
+There's no universal "alt text slot" for a bare image file the way there is
+for a document. The closest real standard is IPTC's `AltTextAccessibility`
+field in XMP metadata — Photoshop and a growing number of CMSs (WordPress
+6.8+, some DAM systems) read it and auto-populate alt text on upload. That's
+what gets written when `exiftool` is available. Either way, the generated
+text also shows up in the report for pasting manually wherever it needs to go.
+
+## Google Docs — why this one's different, and what to know before using it
+
+Google's public REST API (the kind a Python script calls) has **no way to
+set image alt text at all** — that capability only exists in **Google Apps
+Script**, which runs inside your own Google account rather than as a
+standalone script you execute locally. So `google_docs_alt_text.gs` is a
+different technology (JavaScript, installed inside the Doc itself via
+Extensions > Apps Script) — full setup steps are in the comments at the top
+of that file.
+
+One honest caveat: I built this one against Google's documented, stable
+`DocumentApp` APIs, but couldn't run it end-to-end the way I tested
+everything else here (it needs a live Google account and browser session,
+which isn't available in the environment I built this in). Test it on a
+copy of a real doc before relying on it — the underlying APIs
+(`getAltDescription`/`setAltDescription`, `UrlFetchApp`, `PropertiesService`)
+are long-standing and stable, so I'd expect it to work as written, but it
+hasn't had the same round-trip verification as the Python tools.
+
+## Current limitations, across the board
+
+- Doesn't create tag/structure metadata where none exists (PDF, mainly).
+- PDF: doesn't descend into images nested inside Form XObjects — flagged for manual review.
+- Word/PowerPoint: doesn't handle images in headers, footers, or (for Word) text boxes nested in other shapes.
+- Doesn't decide what's purely decorative vs. meaningful — that call is left to whoever reviews the report before shipping the document.
